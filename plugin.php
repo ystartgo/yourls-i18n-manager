@@ -14,6 +14,7 @@ yourls_add_action( 'plugins_loaded', 'i18n_manager_set_language' );
 function i18n_manager_set_language(){
     global $yourls_locale;
     $browserLang = current(explode(',', isset($_SERVER['HTTP_ACCEPT_LANGUAGE']) ? $_SERVER['HTTP_ACCEPT_LANGUAGE'] : ''));
+    $matchedCode = '';
     $json_languages = json_decode( file_get_contents( dirname( __FILE__ ).'/languages.json' ), true );
     foreach ($json_languages as $json_language) {
         if (in_array($browserLang, $json_language['aliases'])) {
@@ -38,7 +39,7 @@ yourls_add_action( 'plugins_loaded', 'i18n_manager_plugin_loaded' );
 function i18n_manager_plugin_loaded() {
     // define( 'YOURLS_LANG', i18n_manager_set_language());
     yourls_load_custom_textdomain( 'i18n_manager', dirname( __FILE__ ) . '/languages' ); // 加载自身语言包
-    if ( $_SERVER[ 'REQUEST_METHOD' ] === 'POST' && $_SERVER["QUERY_STRING"] === 'page=i18n-manager' ) { // 检查请求方法是否为 POST
+    if ( $_SERVER[ 'REQUEST_METHOD' ] === 'POST' && isset($_GET['page']) && $_GET['page'] === 'i18n-manager' ) { // 检查请求方法是否为 POST
         i18n_manager_process_request(); // 如果是 POST 请求，执行插件逻辑
     } else {
         yourls_register_plugin_page( 'i18n-manager', yourls__( 'I18N Manager' ,'i18n_manager'), 'i18n_manager_html' ); // 如果不是 POST 请求，注册设置页面
@@ -46,6 +47,9 @@ function i18n_manager_plugin_loaded() {
 }
 
 function i18n_manager_process_request(){
+    if ( function_exists( 'yourls_maybe_require_auth' ) ) {
+        yourls_maybe_require_auth();
+    }
     if ( isset( $_POST[ 'nonce' ] ) && yourls_verify_nonce( 'i18n-manager' ) ) {
         ob_start();  // 开始输出缓冲
         ob_end_clean();  // 清空输出缓冲
@@ -75,7 +79,7 @@ function i18n_manager_process_request(){
             curl_setopt($ch, CURLOPT_MAXREDIRS, 10);  // 设置最大重定向次数
             curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);  // 启用重定向跟随
             curl_setopt($ch, CURLOPT_AUTOREFERER, true);  // 设置为 true 以自动设置 Referer 头
-            curl_setopt($ch, CURLOPT_USERAGENT, $_SERVER["user-agent"]);
+            curl_setopt($ch, CURLOPT_USERAGENT, isset($_SERVER["HTTP_USER_AGENT"]) ? $_SERVER["HTTP_USER_AGENT"] : "YOURLS-I18N-Manager/1.1");
             #curl_setopt($ch, CURLOPT_REFERER,_REFERER_);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
             $fileContent = curl_exec( $ch ); // 执行 cURL 请求并获取响应
@@ -101,7 +105,9 @@ function i18n_manager_process_request(){
                             $originalDir = getcwd();
                             if (chdir($languagesFolderPath)) {
                                 foreach ($aliases as $alias){
-                                    symlink($finename.'.mo', $alias.'.mo');
+                                    if ($alias !== $finename && !file_exists($alias.'.mo') && !is_link($alias.'.mo')) {
+                                        symlink($finename.'.mo', $alias.'.mo');
+                                    }
                                 }
                                 chdir($originalDir);
                             }    
@@ -140,7 +146,8 @@ function i18n_manager_process_request(){
         }
         
         if ( isset( $_POST[ 'download' ] ) ) {
-            $json_languages = json_decode( file_get_contents( dirname( __FILE__ ).'/languages.json' ), true );
+            $matchedCode = '';
+    $json_languages = json_decode( file_get_contents( dirname( __FILE__ ).'/languages.json' ), true );
             if ( $_POST[ 'download' ] === 'update-all')  {
                 $languagesFolderPath = __DIR__.'/../../languages/'; // 语言文件夹
                 $files = scandir($languagesFolderPath); // 类似Linux的ls 但是他是数组类型
